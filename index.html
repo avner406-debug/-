@@ -401,9 +401,9 @@
     header.forEach((h, i)=>{ if(h!=='') ws.getCell(3, i+1).value = h; });
     ws.getCell('H3').value = 1.25; ws.getCell('H3').numFmt = '0%';
     ws.getCell('I3').value = 1.5; ws.getCell('I3').numFmt = '0%';
-    ws.getCell('N3').value = new Date(1899,11,30, 0,0, settings.dailyHoursByDay[0]*3600); ws.getCell('N3').numFmt = TIME_FMT;
-    ws.getCell('O3').value = new Date(1899,11,30, 0,0, settings.dailyHoursByDay[4]*3600); ws.getCell('O3').numFmt = TIME_FMT;
-    ws.getCell('Q3').value = new Date(1899,11,30, 0,0, settings.tier1Hours*3600); ws.getCell('Q3').numFmt = TIME_FMT;
+    ws.getCell('N3').value = excelTimeSerial(settings.dailyHoursByDay[0]*60); ws.getCell('N3').numFmt = TIME_FMT;
+    ws.getCell('O3').value = excelTimeSerial(settings.dailyHoursByDay[4]*60); ws.getCell('O3').numFmt = TIME_FMT;
+    ws.getCell('Q3').value = excelTimeSerial(settings.tier1Hours*60); ws.getCell('Q3').numFmt = TIME_FMT;
     for(let c=1; c<=11; c++){ const cell = ws.getCell(3,c); cell.font = {bold:true}; cell.border = ALL_BORDERS; cell.alignment = {horizontal:'center'}; }
 
     const firstDataRow = 5; // row 4 stays blank, like the template
@@ -415,17 +415,16 @@
       const e = entries[id] || {};
       const c = computeDay(e.checkIn, e.checkOut, wd);
       const ot = c.ot125 + c.ot150;
-      const durVal = mins => new Date(1899,11,30, 0,0, mins*60);
-      ws.getCell(row,1).value = new Date(y, m, day); ws.getCell(row,1).numFmt = 'dd/mm/yyyy';
+      ws.getCell(row,1).value = excelDateSerial(y, m, day); ws.getCell(row,1).numFmt = 'dd/mm/yyyy';
       ws.getCell(row,2).value = WEEKDAYS[wd];
       ws.getCell(row,3).value = wd+1;
-      if(e.checkIn){ ws.getCell(row,4).value = durVal(toMin(e.checkIn)); ws.getCell(row,4).numFmt = TIME_FMT; }
-      if(e.checkOut){ ws.getCell(row,5).value = durVal(toMin(e.checkOut)); ws.getCell(row,5).numFmt = TIME_FMT; }
-      ws.getCell(row,6).value = durVal(c.reg); ws.getCell(row,6).numFmt = DUR_FMT;
-      ws.getCell(row,7).value = durVal(ot); ws.getCell(row,7).numFmt = DUR_FMT;
-      ws.getCell(row,8).value = durVal(c.ot125); ws.getCell(row,8).numFmt = DUR_FMT;
-      ws.getCell(row,9).value = durVal(c.ot150); ws.getCell(row,9).numFmt = DUR_FMT;
-      ws.getCell(row,10).value = durVal(c.actual); ws.getCell(row,10).numFmt = DUR_FMT;
+      if(e.checkIn){ ws.getCell(row,4).value = excelTimeSerial(toMin(e.checkIn)); ws.getCell(row,4).numFmt = TIME_FMT; }
+      if(e.checkOut){ ws.getCell(row,5).value = excelTimeSerial(toMin(e.checkOut)); ws.getCell(row,5).numFmt = TIME_FMT; }
+      ws.getCell(row,6).value = excelTimeSerial(c.reg); ws.getCell(row,6).numFmt = DUR_FMT;
+      ws.getCell(row,7).value = excelTimeSerial(ot); ws.getCell(row,7).numFmt = DUR_FMT;
+      ws.getCell(row,8).value = excelTimeSerial(c.ot125); ws.getCell(row,8).numFmt = DUR_FMT;
+      ws.getCell(row,9).value = excelTimeSerial(c.ot150); ws.getCell(row,9).numFmt = DUR_FMT;
+      ws.getCell(row,10).value = excelTimeSerial(c.actual); ws.getCell(row,10).numFmt = DUR_FMT;
       if(e.note) ws.getCell(row,11).value = e.note;
       for(let col=1; col<=11; col++){ ws.getCell(row,col).border = ALL_BORDERS; }
     }
