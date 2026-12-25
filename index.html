@@ -53,6 +53,9 @@
   <button class="quickBtn" id="btnCheckIn" style="background:var(--good);">כניסה עכשיו<small id="ciTime"></small></button>
   <button class="quickBtn" id="btnCheckOut" style="background:var(--danger);">יציאה עכשיו<small id="coTime"></small></button>
 </section>
+<div style="text-align:center;margin-top:8px;">
+  <button id="resetTodayBtn" style="background:none;border:none;color:var(--sub);font-size:.8rem;text-decoration:underline;padding:6px;">🗑️ איפוס נתוני היום</button>
+</div>
 
 <style>
   .monthNav{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px;}
@@ -94,7 +97,7 @@
     <div class="totalItem"><div class="n tag125" id="tot125">0</div><div class="l">נוספות 125%</div></div>
     <div class="totalItem"><div class="n tag150" id="tot150">0</div><div class="l">נוספות 150%</div></div>
   </div>
-  <button id="exportBtn" style="width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:1rem;">📤 ייצוא לאקסל - כל החודשים, לשונית לכל חודש</button>
+  <button id="exportBtn" style="width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:1rem;">📤 ייצוא לאקסל - החודש המוצג</button>
 </section>
 
 <section class="card" style="font-size:.82rem;color:var(--sub);line-height:1.6;">
@@ -211,7 +214,7 @@
         <td class="dateCell">${day} ${WEEKDAYS[wd]}</td>
         <td><button class="timeBtn ${e.checkIn?'':'empty'}" data-field="checkIn">${e.checkIn||'—'}</button></td>
         <td><button class="timeBtn ${e.checkOut?'':'empty'}" data-field="checkOut">${e.checkOut||'—'}</button></td>
-        <td>${c.actual? fmtH(c.actual):'—'}</td>
+        <td>${c.reg? fmtH(c.reg):'—'}</td>
         <td class="tag125">${c.ot125? fmtH(c.ot125):'—'}</td>
         <td class="tag150">${c.ot150? fmtH(c.ot150):'—'}</td>
       </tr>`);
@@ -241,9 +244,14 @@
   let modalId = null;
   let modalMode = 'edit';
 
+  function resetModalButton(){
+    modalSaveBtn.textContent = 'שמירה';
+    modalSaveBtn.style.background = 'var(--accent)';
+  }
   function openEditModal(id){
     modalMode = 'edit';
     modalId = id;
+    resetModalButton();
     const e = entries[id] || {};
     const d = new Date(id+'T00:00:00');
     modalTitle.textContent = `${d.getDate()} ב${new Intl.DateTimeFormat('he',{month:'long'}).format(d)} (${WEEKDAYS[d.getDay()]})`;
@@ -266,6 +274,7 @@
   function openSettingsModal(){
     modalMode = 'settings';
     modalId = null;
+    resetModalButton();
     modalTitle.textContent = 'הגדרות שעות';
     const dayRows = WEEKDAYS.map((name, wd)=>`
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
@@ -281,6 +290,18 @@
       </label>`;
     modalBg.style.display = 'flex';
   }
+  function openResetModal(id, label){
+    modalMode = 'reset';
+    modalId = id;
+    modalTitle.textContent = 'איפוס נתונים';
+    modalBody.innerHTML = `<div style="font-size:.95rem;">לאפס את שעת הכניסה, היציאה וההערה של ${label}? הפעולה לא ניתנת לביטול.</div>`;
+    modalSaveBtn.textContent = 'איפוס';
+    modalSaveBtn.style.background = 'var(--danger)';
+    modalBg.style.display = 'flex';
+  }
+  document.getElementById('resetTodayBtn').addEventListener('click', ()=>{
+    openResetModal(dateId(new Date()), 'היום');
+  });
   document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
   document.getElementById('modalCancel').addEventListener('click', ()=>{ modalBg.style.display='none'; });
   modalBg.addEventListener('click', (ev)=>{ if(ev.target===modalBg) modalBg.style.display='none'; });
@@ -292,6 +313,11 @@
       const note = document.getElementById('inNote').value;
       patchEntry(modalId, {checkIn: ci || null, checkOut: co || null, note: note || null});
       renderMonth(); renderTodayStatus();
+    } else if(modalMode==='reset'){
+      delete entries[modalId];
+      saveEntries(entries);
+      renderMonth(); renderTodayStatus();
+      resetModalButton();
     } else {
       const dailyHoursByDay = DEFAULT_DAILY.slice();
       document.querySelectorAll('.setDay').forEach(inp=>{
@@ -316,6 +342,12 @@
   document.getElementById('btnCheckOut').addEventListener('click', ()=> quickLog('checkOut'));
   function quickLog(field){
     const id = dateId(new Date());
+    if(field==='checkIn' && entries[id] && entries[id].checkIn){
+      // Keep the first check-in of the day - never overwrite it.
+      renderMonth(); renderTodayStatus();
+      return;
+    }
+    // Check-out always updates to the latest time (handles several exits/entries in one day).
     patchEntry(id, {[field]: nowHM()});
     renderMonth(); renderTodayStatus();
   }
@@ -338,65 +370,74 @@
     setTimeout(()=>URL.revokeObjectURL(url), 4000);
   }
 
-  // ---- Export to Excel: one workbook, one sheet per month that has data ----
-  // Column layout mirrors the user's official template: תאריך, יום בשבוע, שעת כניסה,
-  // שעת יציאה, שעות רגילות, סה"כ שעות נוספות, 125%, 150%, סה"כ שעות, הערות.
-  function buildMonthSheet(y, m){
+  // ---- Export to Excel: exact layout of the user's official template ----
+  // A: תאריך | B: יום בשבוע | C: (מספר יום, ללא כותרת) | D: שעת כניסה | E: שעת סיום
+  // F/G: שעת כניסה/סיום שנייה (משמרת כפולה - תמיד ריק כרגע) | H: שעות רגילות
+  // I: סה"כ שעות נוספות | J: 125% | K: 150% | L: סה"כ שעות | M: הערות
+  // P3/Q3/S3: ערכי ההגדרות הנוכחיות (שעות תקן לשבוע / ליום חמישי / סף 125%) לעיון.
+  const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30);
+  function excelDateSerial(y, m, day){ return Math.round((Date.UTC(y, m, day) - EXCEL_EPOCH_UTC) / 86400000); }
+  function excelTimeSerial(totalMinutes){ return totalMinutes / 1440; }
+  function setCell(ws, addr, t, v, z){
+    const cell = {t, v};
+    if(z) cell.z = z;
+    ws[addr] = cell;
+  }
+  function buildMonthSheetExact(y, m){
     const n = daysInMonth(y, m);
-    const header = ['תאריך','יום בשבוע','שעת כניסה','שעת יציאה','שעות רגילות','סה״כ שעות נוספות','125%','150%','סה״כ שעות','הערות'];
-    const data = [header];
-    let totReg=0, totOT=0, tot125=0, tot150=0, totAll=0;
+    const ws = {};
+    const TIME_FMT = 'hh:mm';
+    const DUR_FMT = '[h]:mm';
+    setCell(ws, 'A1', 's', `שעות עבודה - ${new Intl.DateTimeFormat('he',{month:'long'}).format(new Date(y,m,1))} ${y}`);
+    setCell(ws, 'P2', 's', 'שעות רגילות כל השבוע');
+    setCell(ws, 'Q2', 's', 'שעות רגילות יום חמישי');
+    const header = ['תאריך','יום בשבוע','','שעת כניסה','שעת סיום','שעת כניסה ','שעת סיום','שעות רגילות','סה"כ שעות נוספות','','','סה"כ שעות','הערות'];
+    header.forEach((h, i)=>{ if(h!=='') setCell(ws, XLSX.utils.encode_cell({r:2,c:i}), 's', h); });
+    setCell(ws, 'J3', 'n', 1.25, '0%');
+    setCell(ws, 'K3', 'n', 1.5, '0%');
+    setCell(ws, 'P3', 'n', excelTimeSerial(settings.dailyHoursByDay[0]*60), TIME_FMT);
+    setCell(ws, 'Q3', 'n', excelTimeSerial(settings.dailyHoursByDay[4]*60), TIME_FMT);
+    setCell(ws, 'S3', 'n', excelTimeSerial(settings.tier1Hours*60), TIME_FMT);
+
+    const firstDataRow = 5; // row 4 (index 3) stays blank, like the template
     for(let day=1; day<=n; day++){
+      const r = firstDataRow - 1 + (day-1); // 0-based row index
       const d = new Date(y, m, day);
+      const wd = d.getDay();
       const id = dateId(d);
       const e = entries[id] || {};
-      const wd = d.getDay();
       const c = computeDay(e.checkIn, e.checkOut, wd);
       const ot = c.ot125 + c.ot150;
-      totReg+=c.reg; totOT+=ot; tot125+=c.ot125; tot150+=c.ot150; totAll+=c.actual;
-      data.push([
-        id, WEEKDAYS[wd],
-        e.checkIn||'', e.checkOut||'',
-        c.reg? +fmtH(c.reg):(c.actual?0:''),
-        ot? +fmtH(ot):(c.actual?0:''),
-        c.ot125? +fmtH(c.ot125):(c.actual?0:''),
-        c.ot150? +fmtH(c.ot150):(c.actual?0:''),
-        c.actual? +fmtH(c.actual):'',
-        e.note||''
-      ]);
+      setCell(ws, XLSX.utils.encode_cell({r,c:0}), 'n', excelDateSerial(y,m,day), 'dd/mm/yyyy');
+      setCell(ws, XLSX.utils.encode_cell({r,c:1}), 's', WEEKDAYS[wd]);
+      setCell(ws, XLSX.utils.encode_cell({r,c:2}), 'n', wd+1);
+      if(e.checkIn) setCell(ws, XLSX.utils.encode_cell({r,c:3}), 'n', excelTimeSerial(toMin(e.checkIn)), TIME_FMT);
+      if(e.checkOut) setCell(ws, XLSX.utils.encode_cell({r,c:4}), 'n', excelTimeSerial(toMin(e.checkOut)), TIME_FMT);
+      setCell(ws, XLSX.utils.encode_cell({r,c:7}), 'n', excelTimeSerial(c.reg), DUR_FMT);
+      setCell(ws, XLSX.utils.encode_cell({r,c:8}), 'n', excelTimeSerial(ot), DUR_FMT);
+      setCell(ws, XLSX.utils.encode_cell({r,c:9}), 'n', excelTimeSerial(c.ot125), DUR_FMT);
+      setCell(ws, XLSX.utils.encode_cell({r,c:10}), 'n', excelTimeSerial(c.ot150), DUR_FMT);
+      setCell(ws, XLSX.utils.encode_cell({r,c:11}), 'n', excelTimeSerial(c.actual), DUR_FMT);
+      if(e.note) setCell(ws, XLSX.utils.encode_cell({r,c:12}), 's', e.note);
     }
-    data.push([]);
-    data.push(['סה״כ', '', '', '', +fmtH(totReg), +fmtH(totOT), +fmtH(tot125), +fmtH(tot150), +fmtH(totAll), '']);
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    ws['!cols'] = [{wch:12},{wch:9},{wch:9},{wch:9},{wch:11},{wch:14},{wch:8},{wch:8},{wch:10},{wch:16}];
+    const totalRow = firstDataRow - 1 + n; // 0-based, directly after the last day row
+    const r1 = firstDataRow, r2 = firstDataRow - 1 + n; // 1-based data range for SUM
+    setCell(ws, XLSX.utils.encode_cell({r:totalRow,c:0}), 's', 'סה״כ');
+    [7,8,9,10,11].forEach(c=>{
+      const col = XLSX.utils.encode_col(c);
+      ws[XLSX.utils.encode_cell({r:totalRow,c})] = {t:'n', f:`SUM(${col}${r1}:${col}${r2})`, z:DUR_FMT};
+    });
+    ws['!cols'] = [{wch:11},{wch:9},{wch:4},{wch:9},{wch:9},{wch:9},{wch:9},{wch:10},{wch:13},{wch:7},{wch:7},{wch:9},{wch:16}];
+    ws['!ref'] = XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:totalRow, c:18}});
     return ws;
   }
-  function monthsWithData(){
-    const set = new Set();
-    Object.keys(entries).forEach(id=>{
-      const e = entries[id];
-      if(e && (e.checkIn || e.checkOut || e.note)) set.add(id.slice(0,7)); // "YYYY-MM"
-    });
-    return Array.from(set).sort(); // chronological
-  }
   document.getElementById('exportBtn').addEventListener('click', ()=>{
-    let months = monthsWithData();
-    if(months.length===0) months = [`${viewYear}-${pad(viewMonth+1)}`];
+    const ws = buildMonthSheetExact(viewYear, viewMonth);
     const wb = XLSX.utils.book_new();
-    const usedNames = new Set();
-    months.forEach(ym=>{
-      const [y,m] = ym.split('-').map(Number);
-      const ws = buildMonthSheet(y, m-1);
-      let sheetName = new Intl.DateTimeFormat('he',{month:'long',year:'numeric'}).format(new Date(y,m-1,1)).slice(0,31);
-      let base = sheetName, i=2;
-      while(usedNames.has(sheetName)){ sheetName = (base.slice(0,28)+' '+i); i++; }
-      usedNames.add(sheetName);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
-    });
+    const sheetName = new Intl.DateTimeFormat('he',{month:'long',year:'numeric'}).format(new Date(viewYear,viewMonth,1)).slice(0,31);
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
     const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
-    const first = months[0], last = months[months.length-1];
-    const filename = first===last ? `נוכחות-${first}.xlsx` : `נוכחות-${first}-עד-${last}.xlsx`;
-    downloadBlob(new Blob([out], {type:'application/octet-stream'}), filename);
+    downloadBlob(new Blob([out], {type:'application/octet-stream'}), `שעות עבודה - ${sheetName}.xlsx`);
   });
 
   // ---- Backup / restore ----
