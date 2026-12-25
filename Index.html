@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>שעון נוכחות</title>
+<meta name="claude:search" content="שעון נוכחות אישי עצמאי לרישום שעות כניסה ויציאה מהעבודה, ללא צורך בחשבון או התחברות. שומר את הנתונים ישירות בדפדפן, מחשב אוטומטית שעות עבודה, שעות נוספות 125% ו-150%, ומאפשר ייצוא טבלה חודשית לאקסל וגיבוי/שחזור. תומך בהפעלה אוטומטית דרך קיצורי Siri באייפון. דומה למערכת נוכחות או שעון עבודה דיגיטלי עצמאי.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root{
+    --bg:#f2f3f7; --card:#ffffff; --text:#1c1e21; --sub:#6b7076;
+    --accent:#0d8f8f; --accent-ink:#ffffff; --border:#e4e6ea;
+    --good:#1f9254; --warn:#c77d00; --danger:#d14343;
+    --tier1:#e8a33d; --tier2:#d14343; --shadow:0 2px 10px rgba(20,20,30,.06);
+    font-size:16px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#121316; --card:#1d1f23; --text:#f1f2f4; --sub:#9a9fa6;
+      --accent:#2bb8b8; --accent-ink:#06211f; --border:#2d2f34;
+      --good:#38c172; --warn:#e3a53b; --danger:#e3605f;
+      --shadow:0 2px 14px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+  .wrap{max-width:720px;margin:0 auto;padding:16px 14px 90px;}
+  h1{font-size:1.25rem;margin:4px 0 2px;}
+  .sub{color:var(--sub);font-size:.85rem;margin-bottom:14px;}
+  .card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px;border:1px solid var(--border);}
+  button{font-family:inherit;}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+
+<section style="display:flex;align-items:center;justify-content:space-between;">
+  <div>
+    <h1>⏱ שעון נוכחות</h1>
+    <div class="sub" id="todayStatus">—</div>
+  </div>
+  <button id="settingsBtn" aria-label="הגדרות" style="background:none;border:1px solid var(--border);border-radius:12px;width:44px;height:44px;font-size:1.2rem;color:var(--text);">⚙️</button>
+</section>
+
+<style>
+  .quickRow{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .quickBtn{border:none;border-radius:16px;padding:18px 8px;font-size:1.05rem;font-weight:600;color:#fff;box-shadow:var(--shadow);cursor:pointer;}
+  .quickBtn small{display:block;font-weight:400;font-size:.78rem;opacity:.9;margin-top:4px;}
+  .quickBtn:active{transform:scale(.97);}
+</style>
+<section class="quickRow">
+  <button class="quickBtn" id="btnCheckIn" style="background:var(--good);">כניסה עכשיו<small id="ciTime"></small></button>
+  <button class="quickBtn" id="btnCheckOut" style="background:var(--danger);">יציאה עכשיו<small id="coTime"></small></button>
+</section>
+
+<style>
+  .monthNav{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px;}
+  .monthNav button{background:var(--card);border:1px solid var(--border);border-radius:10px;width:40px;height:40px;font-size:1.1rem;color:var(--text);}
+  .monthNav .label{font-weight:700;font-size:1.05rem;}
+  .tableWrap{overflow-x:auto;border-radius:14px;}
+  table.att{border-collapse:collapse;width:100%;min-width:560px;font-size:.86rem;}
+  table.att th, table.att td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap;}
+  table.att th{color:var(--sub);font-weight:600;font-size:.78rem;position:sticky;top:0;background:var(--card);}
+  table.att td.dateCell{text-align:right;position:sticky;right:0;background:var(--card);}
+  table.att tr.today td{background:color-mix(in srgb, var(--accent) 12%, transparent);}
+  table.att tr.weekend td.dateCell{color:var(--sub);}
+  .timeBtn{border:1px dashed var(--border);background:transparent;border-radius:8px;padding:5px 8px;color:var(--text);font-size:.84rem;min-width:52px;}
+  .timeBtn.empty{color:var(--sub);}
+  .tag125{color:var(--tier1);font-weight:600;}
+  .tag150{color:var(--tier2);font-weight:600;}
+  .totalsGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:4px;}
+  .totalItem{background:var(--bg);border-radius:12px;padding:10px;text-align:center;}
+  .totalItem .n{font-size:1.25rem;font-weight:700;}
+  .totalItem .l{font-size:.75rem;color:var(--sub);margin-top:2px;}
+</style>
+<section class="card">
+  <div class="monthNav">
+    <button id="prevMonth">›</button>
+    <div class="label" id="monthLabel">—</div>
+    <button id="nextMonth">‹</button>
+  </div>
+  <div class="tableWrap">
+    <table class="att">
+      <thead><tr>
+        <th>תאריך</th><th>כניסה</th><th>יציאה</th><th>שעות</th><th>125%</th><th>150%</th>
+      </tr></thead>
+      <tbody id="monthRows"></tbody>
+    </table>
+  </div>
+  <div class="totalsGrid">
+    <div class="totalItem"><div class="n" id="totHours">0</div><div class="l">סה״כ שעות</div></div>
+    <div class="totalItem"><div class="n" id="totReg">0</div><div class="l">שעות רגילות</div></div>
+    <div class="totalItem"><div class="n tag125" id="tot125">0</div><div class="l">נוספות 125%</div></div>
+    <div class="totalItem"><div class="n tag150" id="tot150">0</div><div class="l">נוספות 150%</div></div>
+  </div>
+  <button id="exportBtn" style="width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:1rem;">📤 ייצוא לאקסל - כל החודשים, לשונית לכל חודש</button>
+</section>
+
+<section class="card" style="font-size:.82rem;color:var(--sub);line-height:1.6;">
+  <b style="color:var(--text);">חיבור לקיצורי Siri:</b> צור קיצור עם פעולת "פתח כתובת אתר" לכתובת העמוד הזה בתוספת <code>#checkin</code> (לכניסה) או <code>#checkout</code> (ליציאה), והפעל אותו כאוטומציה אישית (הגעה למיקום העבודה / התחברות ל-Wi‑Fi). העמוד הזה עצמאי לגמרי — הנתונים נשמרים בדפדפן של המכשיר, ללא חשבון, ללא התחברות וללא תלות בשום שירות חיצוני.
+  <div style="margin-top:10px;">
+    <button id="backupBtn" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:.8rem;">💾 גיבוי לקובץ</button>
+    <button id="restoreBtn" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:.8rem;">📥 שחזור מקובץ</button>
+    <input type="file" id="restoreFile" accept="application/json" style="display:none;">
+  </div>
+</section>
+
+</div>
+
+<div id="overlay" style="position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;z-index:50;">
+  <div id="overlayIcon" style="font-size:3rem;margin-bottom:10px;">⏳</div>
+  <div id="overlayText" style="font-size:1.2rem;font-weight:600;max-width:320px;">מעדכן…</div>
+  <button id="overlayClose" style="margin-top:22px;padding:12px 28px;border:none;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;">פתח את הלוח</button>
+</div>
+
+<div id="modalBg" style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:60;">
+  <div id="modal" style="background:var(--card);width:100%;max-width:480px;border-radius:20px 20px 0 0;padding:20px;padding-bottom:calc(20px + env(safe-area-inset-bottom));">
+    <div id="modalTitle" style="font-weight:700;font-size:1.05rem;margin-bottom:14px;"></div>
+    <div id="modalBody"></div>
+    <div style="display:flex;gap:10px;margin-top:16px;">
+      <button id="modalCancel" style="flex:1;padding:12px;border-radius:12px;border:1px solid var(--border);background:transparent;color:var(--text);">ביטול</button>
+      <button id="modalSave" style="flex:1;padding:12px;border-radius:12px;border:none;background:var(--accent);color:var(--accent-ink);font-weight:700;">שמירה</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  const WEEKDAYS = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+  const EKEY = 'attendance.entries.v1';
+  const SKEY = 'attendance.settings.v1';
+  const pad = n => String(n).padStart(2,'0');
+  const dateId = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const nowHM = () => { const d=new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const toMin = hm => { if(!hm) return null; const [h,m]=hm.split(':').map(Number); return h*60+m; };
+  const fmtH = mins => (mins/60).toFixed(2).replace(/\.00$/,'');
+
+  function loadEntries(){
+    try{ return JSON.parse(localStorage.getItem(EKEY)) || {}; }catch(e){ return {}; }
+  }
+  function saveEntries(obj){
+    try{ localStorage.setItem(EKEY, JSON.stringify(obj)); return true; }catch(e){ return false; }
+  }
+  // Sun..Sat standard hours. Default: Sun-Wed 8h, Thu 8.5h, Fri/Sat 0 (not a regular workday).
+  const DEFAULT_DAILY = [8,8,8,8,8.5,0,0];
+  function loadSettings(){
+    let s;
+    try{ s = JSON.parse(localStorage.getItem(SKEY)) || {}; }catch(e){ s = {}; }
+    if(!Array.isArray(s.dailyHoursByDay) || s.dailyHoursByDay.length!==7) s.dailyHoursByDay = DEFAULT_DAILY.slice();
+    if(typeof s.tier1Hours !== 'number') s.tier1Hours = 2;
+    delete s.dailyHours; // legacy single-value field, replaced by per-weekday array
+    return s;
+  }
+  function saveSettings(obj){
+    try{ localStorage.setItem(SKEY, JSON.stringify(obj)); return true; }catch(e){ return false; }
+  }
+
+  let entries = loadEntries();
+  let settings = loadSettings();
+  const todayD0 = new Date();
+  let viewYear = todayD0.getFullYear();
+  let viewMonth = todayD0.getMonth();
+
+  function computeDay(checkIn, checkOut, wd){
+    if(!checkIn || !checkOut) return {actual:0, reg:0, ot125:0, ot150:0};
+    let a = toMin(checkIn), b = toMin(checkOut);
+    if(b <= a) b += 24*60; // overnight shift
+    const actualMin = b - a;
+    const stdHours = (typeof wd==='number' ? settings.dailyHoursByDay[wd] : undefined);
+    const stdMin = (stdHours!=null ? stdHours : 8)*60;
+    const tier1Min = settings.tier1Hours*60;
+    const reg = Math.min(actualMin, stdMin);
+    const ot = Math.max(actualMin - stdMin, 0);
+    const ot125 = Math.min(ot, tier1Min);
+    const ot150 = Math.max(ot - tier1Min, 0);
+    return {actual:actualMin, reg, ot125, ot150};
+  }
+  function daysInMonth(y,m){ return new Date(y, m+1, 0).getDate(); }
+
+  function renderTodayStatus(){
+    const id = dateId(new Date());
+    const e = entries[id] || {};
+    document.getElementById('ciTime').textContent = e.checkIn ? ('נכנס ב-' + e.checkIn) : '';
+    document.getElementById('coTime').textContent = e.checkOut ? ('יצא ב-' + e.checkOut) : '';
+    let txt;
+    if(e.checkIn && e.checkOut) txt = `היום: ${e.checkIn} – ${e.checkOut}`;
+    else if(e.checkIn) txt = `היום: נכנסת ב-${e.checkIn}, עדיין בעבודה`;
+    else txt = 'היום: טרם נרשמה כניסה';
+    document.getElementById('todayStatus').textContent = txt;
+  }
+
+  function renderMonth(){
+    document.getElementById('monthLabel').textContent =
+      new Intl.DateTimeFormat('he', {month:'long', year:'numeric'}).format(new Date(viewYear, viewMonth, 1));
+    const n = daysInMonth(viewYear, viewMonth);
+    const rows = [];
+    let totActual=0, totReg=0, tot125=0, tot150=0;
+    const todayId = dateId(new Date());
+    for(let day=1; day<=n; day++){
+      const d = new Date(viewYear, viewMonth, day);
+      const id = dateId(d);
+      const e = entries[id] || {};
+      const wd = d.getDay();
+      const isWeekend = wd===5 || wd===6;
+      const c = computeDay(e.checkIn, e.checkOut, wd);
+      totActual+=c.actual; totReg+=c.reg; tot125+=c.ot125; tot150+=c.ot150;
+      rows.push(`<tr class="${id===todayId?'today':''} ${isWeekend?'weekend':''}" data-id="${id}">
+        <td class="dateCell">${day} ${WEEKDAYS[wd]}</td>
+        <td><button class="timeBtn ${e.checkIn?'':'empty'}" data-field="checkIn">${e.checkIn||'—'}</button></td>
+        <td><button class="timeBtn ${e.checkOut?'':'empty'}" data-field="checkOut">${e.checkOut||'—'}</button></td>
+        <td>${c.actual? fmtH(c.actual):'—'}</td>
+        <td class="tag125">${c.ot125? fmtH(c.ot125):'—'}</td>
+        <td class="tag150">${c.ot150? fmtH(c.ot150):'—'}</td>
+      </tr>`);
+    }
+    document.getElementById('monthRows').innerHTML = rows.join('');
+    document.getElementById('totHours').textContent = fmtH(totActual);
+    document.getElementById('totReg').textContent = fmtH(totReg);
+    document.getElementById('tot125').textContent = fmtH(tot125);
+    document.getElementById('tot150').textContent = fmtH(tot150);
+
+    document.querySelectorAll('#monthRows tr').forEach(tr=>{
+      tr.addEventListener('click', ()=> openEditModal(tr.getAttribute('data-id')));
+    });
+  }
+
+  function patchEntry(id, patch){
+    const base = entries[id] || {date:id};
+    entries[id] = Object.assign({}, base, patch, {date:id, updatedAt:new Date().toISOString()});
+    saveEntries(entries);
+  }
+
+  // ---- Modal (edit a day, or settings) ----
+  const modalBg = document.getElementById('modalBg');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalBody = document.getElementById('modalBody');
+  const modalSaveBtn = document.getElementById('modalSave');
+  let modalId = null;
+  let modalMode = 'edit';
+
+  function openEditModal(id){
+    modalMode = 'edit';
+    modalId = id;
+    const e = entries[id] || {};
+    const d = new Date(id+'T00:00:00');
+    modalTitle.textContent = `${d.getDate()} ב${new Intl.DateTimeFormat('he',{month:'long'}).format(d)} (${WEEKDAYS[d.getDay()]})`;
+    modalBody.innerHTML = `
+      <label style="display:block;margin-bottom:10px;">
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">שעת כניסה</span>
+        <input type="time" id="inCheckIn" value="${e.checkIn||''}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
+      </label>
+      <label style="display:block;">
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">שעת יציאה</span>
+        <input type="time" id="inCheckOut" value="${e.checkOut||''}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
+      </label>`;
+    modalBg.style.display = 'flex';
+  }
+
+  function openSettingsModal(){
+    modalMode = 'settings';
+    modalId = null;
+    modalTitle.textContent = 'הגדרות שעות';
+    const dayRows = WEEKDAYS.map((name, wd)=>`
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <span style="flex:1;font-size:.9rem;">יום ${name}</span>
+        <input type="number" step="0.5" min="0" max="16" class="setDay" data-wd="${wd}" value="${settings.dailyHoursByDay[wd]}" style="width:90px;padding:8px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;text-align:center;">
+      </div>`).join('');
+    modalBody.innerHTML = `
+      <div style="font-size:.82rem;color:var(--sub);margin-bottom:8px;">שעות עבודה רגילות (תקן) לכל יום בשבוע - 0 אם זה לא יום עבודה רגיל</div>
+      ${dayRows}
+      <label style="display:block;margin-top:10px;">
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">מספר שעות נוספות ראשונות ב-125% (מעבר להן – 150%)</span>
+        <input type="number" step="0.5" min="0" max="8" id="setTier1" value="${settings.tier1Hours}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
+      </label>`;
+    modalBg.style.display = 'flex';
+  }
+  document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
+  document.getElementById('modalCancel').addEventListener('click', ()=>{ modalBg.style.display='none'; });
+  modalBg.addEventListener('click', (ev)=>{ if(ev.target===modalBg) modalBg.style.display='none'; });
+
+  modalSaveBtn.addEventListener('click', ()=>{
+    if(modalMode==='edit'){
+      const ci = document.getElementById('inCheckIn').value;
+      const co = document.getElementById('inCheckOut').value;
+      patchEntry(modalId, {checkIn: ci || null, checkOut: co || null});
+      renderMonth(); renderTodayStatus();
+    } else {
+      const dailyHoursByDay = DEFAULT_DAILY.slice();
+      document.querySelectorAll('.setDay').forEach(inp=>{
+        dailyHoursByDay[+inp.getAttribute('data-wd')] = parseFloat(inp.value)||0;
+      });
+      const t1 = parseFloat(document.getElementById('setTier1').value)||0;
+      settings = {dailyHoursByDay, tier1Hours: t1};
+      saveSettings(settings);
+      renderMonth();
+    }
+    modalBg.style.display = 'none';
+  });
+
+  function alertBox(msg, icon){
+    document.getElementById('overlayIcon').textContent = icon || '⚠️';
+    document.getElementById('overlayText').textContent = msg;
+    document.getElementById('overlay').style.display='flex';
+  }
+
+  // ---- Quick buttons ----
+  document.getElementById('btnCheckIn').addEventListener('click', ()=> quickLog('checkIn'));
+  document.getElementById('btnCheckOut').addEventListener('click', ()=> quickLog('checkOut'));
+  function quickLog(field){
+    const id = dateId(new Date());
+    patchEntry(id, {[field]: nowHM()});
+    renderMonth(); renderTodayStatus();
+  }
+
+  // ---- Month navigation ----
+  document.getElementById('prevMonth').addEventListener('click', ()=>{
+    viewMonth--; if(viewMonth<0){viewMonth=11; viewYear--;}
+    renderMonth();
+  });
+  document.getElementById('nextMonth').addEventListener('click', ()=>{
+    viewMonth++; if(viewMonth>11){viewMonth=0; viewYear++;}
+    renderMonth();
+  });
+
+  function downloadBlob(blob, filename){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  }
+
+  // ---- Export to Excel: one workbook, one sheet per month that has data ----
+  function buildMonthSheet(y, m){
+    const n = daysInMonth(y, m);
+    const header = ['תאריך','יום','כניסה','יציאה','סה״כ שעות','נוספות 125%','נוספות 150%'];
+    const data = [header];
+    let totActual=0, tot125=0, tot150=0;
+    for(let day=1; day<=n; day++){
+      const d = new Date(y, m, day);
+      const id = dateId(d);
+      const e = entries[id] || {};
+      const wd = d.getDay();
+      const c = computeDay(e.checkIn, e.checkOut, wd);
+      totActual+=c.actual; tot125+=c.ot125; tot150+=c.ot150;
+      data.push([
+        id, WEEKDAYS[d.getDay()],
+        e.checkIn||'', e.checkOut||'',
+        c.actual? +fmtH(c.actual):'',
+        c.ot125? +fmtH(c.ot125):'',
+        c.ot150? +fmtH(c.ot150):''
+      ]);
+    }
+    data.push([]);
+    data.push(['סה״כ', '', '', '', +fmtH(totActual), +fmtH(tot125), +fmtH(tot150)]);
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{wch:12},{wch:8},{wch:8},{wch:8},{wch:12},{wch:13},{wch:13}];
+    return ws;
+  }
+  function monthsWithData(){
+    const set = new Set();
+    Object.keys(entries).forEach(id=>{
+      const e = entries[id];
+      if(e && (e.checkIn || e.checkOut)) set.add(id.slice(0,7)); // "YYYY-MM"
+    });
+    return Array.from(set).sort(); // chronological
+  }
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    let months = monthsWithData();
+    if(months.length===0) months = [`${viewYear}-${pad(viewMonth+1)}`];
+    const wb = XLSX.utils.book_new();
+    const usedNames = new Set();
+    months.forEach(ym=>{
+      const [y,m] = ym.split('-').map(Number);
+      const ws = buildMonthSheet(y, m-1);
+      let sheetName = new Intl.DateTimeFormat('he',{month:'long',year:'numeric'}).format(new Date(y,m-1,1)).slice(0,31);
+      let base = sheetName, i=2;
+      while(usedNames.has(sheetName)){ sheetName = (base.slice(0,28)+' '+i); i++; }
+      usedNames.add(sheetName);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    });
+    const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+    const first = months[0], last = months[months.length-1];
+    const filename = first===last ? `נוכחות-${first}.xlsx` : `נוכחות-${first}-עד-${last}.xlsx`;
+    downloadBlob(new Blob([out], {type:'application/octet-stream'}), filename);
+  });
+
+  // ---- Backup / restore ----
+  document.getElementById('backupBtn').addEventListener('click', ()=>{
+    const payload = {entries, settings, exportedAt:new Date().toISOString()};
+    downloadBlob(new Blob([JSON.stringify(payload,null,2)], {type:'application/json'}), 'attendance-backup.json');
+  });
+  document.getElementById('restoreBtn').addEventListener('click', ()=>{
+    document.getElementById('restoreFile').click();
+  });
+  document.getElementById('restoreFile').addEventListener('change', (ev)=>{
+    const file = ev.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const payload = JSON.parse(reader.result);
+        if(payload.entries) entries = payload.entries;
+        if(payload.settings) settings = Object.assign(settings, payload.settings);
+        saveEntries(entries); saveSettings(settings);
+        renderMonth(); renderTodayStatus();
+        alertBox('השחזור הושלם בהצלחה.', '✅');
+      }catch(e){ alertBox('קובץ לא תקין.', '⚠️'); }
+    };
+    reader.readAsText(file);
+    ev.target.value = '';
+  });
+
+  document.getElementById('overlayClose').addEventListener('click', ()=>{
+    document.getElementById('overlay').style.display = 'none';
+    history.replaceState(null, '', location.pathname+location.search);
+  });
+
+  // ---- Hash auto-action (for Shortcuts) ----
+  function handleHashAction(){
+    const h = location.hash.replace('#','');
+    if(h!=='checkin' && h!=='checkout') return;
+    const id = dateId(new Date());
+    const field = h==='checkin' ? 'checkIn' : 'checkOut';
+    patchEntry(id, {[field]: nowHM()});
+    renderMonth(); renderTodayStatus();
+    document.getElementById('overlayIcon').textContent = '✅';
+    document.getElementById('overlayText').textContent = (h==='checkin' ? 'נרשמה כניסה בשעה ' : 'נרשמה יציאה בשעה ') + nowHM();
+    document.getElementById('overlay').style.display = 'flex';
+    setTimeout(()=>{
+      document.getElementById('overlay').style.display = 'none';
+      history.replaceState(null, '', location.pathname+location.search);
+    }, 1400);
+  }
+
+  renderMonth();
+  renderTodayStatus();
+  handleHashAction();
+})();
+</script>
+</body>
+</html>
