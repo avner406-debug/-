@@ -98,7 +98,7 @@
 </section>
 
 <section class="card" style="font-size:.82rem;color:var(--sub);line-height:1.6;">
-  <b style="color:var(--text);">חיבור לקיצורי Siri:</b> צור קיצור עם פעולת "פתח כתובת אתר" לכתובת העמוד הזה בתוספת <code>#checkin</code> (לכניסה) או <code>#checkout</code> (ליציאה), והפעל אותו כאוטומציה אישית (הגעה למיקום העבודה / התחברות ל-Wi‑Fi). העמוד הזה עצמאי לגמרי — הנתונים נשמרים בדפדפן של המכשיר, ללא חשבון, ללא התחברות וללא תלות בשום שירות חיצוני.
+  <b style="color:var(--text);">חיבור לאוטומציה (Shortcuts):</b> באוטומציה של הכניסה לעבודה, הוסף פעולת "פתח כתובות אתר" (Open URLs) לכתובת <code>checkin.html</code> שבאותה תיקייה (למשל <code>.../checkout.html</code>). באוטומציה של היציאה - לכתובת <code>checkout.html</code>. כל דף רושם את השעה מיד בטעינה, בלי צורך ללחוץ על כלום. כבה "שאל לפני ההרצה" בכל אוטומציה כדי שזה יקרה לגמרי לבד. העמוד הזה עצמאי לגמרי — הנתונים נשמרים בדפדפן של המכשיר, ללא חשבון, ללא התחברות וללא תלות בשום שירות חיצוני.
   <div style="margin-top:10px;">
     <button id="backupBtn" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:.8rem;">💾 גיבוי לקובץ</button>
     <button id="restoreBtn" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:.8rem;">📥 שחזור מקובץ</button>
@@ -144,8 +144,8 @@
   function saveEntries(obj){
     try{ localStorage.setItem(EKEY, JSON.stringify(obj)); return true; }catch(e){ return false; }
   }
-  // Sun..Sat standard hours. Default: Sun-Wed 8h, Thu 8.5h, Fri/Sat 0 (not a regular workday).
-  const DEFAULT_DAILY = [8,8,8,8,8.5,0,0];
+  // Sun..Sat standard hours. Default: 8.5h every day, Thursday 8h.
+  const DEFAULT_DAILY = [8.5,8.5,8.5,8.5,8,8.5,8.5];
   function loadSettings(){
     let s;
     try{ s = JSON.parse(localStorage.getItem(SKEY)) || {}; }catch(e){ s = {}; }
@@ -252,9 +252,13 @@
         <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">שעת כניסה</span>
         <input type="time" id="inCheckIn" value="${e.checkIn||''}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
       </label>
-      <label style="display:block;">
+      <label style="display:block;margin-bottom:10px;">
         <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">שעת יציאה</span>
         <input type="time" id="inCheckOut" value="${e.checkOut||''}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
+      </label>
+      <label style="display:block;">
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">הערה (למשל: מחלה, חופש)</span>
+        <input type="text" id="inNote" value="${(e.note||'').replace(/"/g,'&quot;')}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
       </label>`;
     modalBg.style.display = 'flex';
   }
@@ -285,7 +289,8 @@
     if(modalMode==='edit'){
       const ci = document.getElementById('inCheckIn').value;
       const co = document.getElementById('inCheckOut').value;
-      patchEntry(modalId, {checkIn: ci || null, checkOut: co || null});
+      const note = document.getElementById('inNote').value;
+      patchEntry(modalId, {checkIn: ci || null, checkOut: co || null, note: note || null});
       renderMonth(); renderTodayStatus();
     } else {
       const dailyHoursByDay = DEFAULT_DAILY.slice();
@@ -334,37 +339,43 @@
   }
 
   // ---- Export to Excel: one workbook, one sheet per month that has data ----
+  // Column layout mirrors the user's official template: תאריך, יום בשבוע, שעת כניסה,
+  // שעת יציאה, שעות רגילות, סה"כ שעות נוספות, 125%, 150%, סה"כ שעות, הערות.
   function buildMonthSheet(y, m){
     const n = daysInMonth(y, m);
-    const header = ['תאריך','יום','כניסה','יציאה','סה״כ שעות','נוספות 125%','נוספות 150%'];
+    const header = ['תאריך','יום בשבוע','שעת כניסה','שעת יציאה','שעות רגילות','סה״כ שעות נוספות','125%','150%','סה״כ שעות','הערות'];
     const data = [header];
-    let totActual=0, tot125=0, tot150=0;
+    let totReg=0, totOT=0, tot125=0, tot150=0, totAll=0;
     for(let day=1; day<=n; day++){
       const d = new Date(y, m, day);
       const id = dateId(d);
       const e = entries[id] || {};
       const wd = d.getDay();
       const c = computeDay(e.checkIn, e.checkOut, wd);
-      totActual+=c.actual; tot125+=c.ot125; tot150+=c.ot150;
+      const ot = c.ot125 + c.ot150;
+      totReg+=c.reg; totOT+=ot; tot125+=c.ot125; tot150+=c.ot150; totAll+=c.actual;
       data.push([
-        id, WEEKDAYS[d.getDay()],
+        id, WEEKDAYS[wd],
         e.checkIn||'', e.checkOut||'',
+        c.reg? +fmtH(c.reg):(c.actual?0:''),
+        ot? +fmtH(ot):(c.actual?0:''),
+        c.ot125? +fmtH(c.ot125):(c.actual?0:''),
+        c.ot150? +fmtH(c.ot150):(c.actual?0:''),
         c.actual? +fmtH(c.actual):'',
-        c.ot125? +fmtH(c.ot125):'',
-        c.ot150? +fmtH(c.ot150):''
+        e.note||''
       ]);
     }
     data.push([]);
-    data.push(['סה״כ', '', '', '', +fmtH(totActual), +fmtH(tot125), +fmtH(tot150)]);
+    data.push(['סה״כ', '', '', '', +fmtH(totReg), +fmtH(totOT), +fmtH(tot125), +fmtH(tot150), +fmtH(totAll), '']);
     const ws = XLSX.utils.aoa_to_sheet(data);
-    ws['!cols'] = [{wch:12},{wch:8},{wch:8},{wch:8},{wch:12},{wch:13},{wch:13}];
+    ws['!cols'] = [{wch:12},{wch:9},{wch:9},{wch:9},{wch:11},{wch:14},{wch:8},{wch:8},{wch:10},{wch:16}];
     return ws;
   }
   function monthsWithData(){
     const set = new Set();
     Object.keys(entries).forEach(id=>{
       const e = entries[id];
-      if(e && (e.checkIn || e.checkOut)) set.add(id.slice(0,7)); // "YYYY-MM"
+      if(e && (e.checkIn || e.checkOut || e.note)) set.add(id.slice(0,7)); // "YYYY-MM"
     });
     return Array.from(set).sort(); // chronological
   }
