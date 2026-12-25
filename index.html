@@ -128,7 +128,7 @@
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
 (function(){
   "use strict";
@@ -264,10 +264,14 @@
         <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">שעת יציאה</span>
         <input type="time" id="inCheckOut" value="${e.checkOut||''}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
       </label>
-      <label style="display:block;">
+      <label style="display:block;margin-bottom:12px;">
         <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">הערה (למשל: מחלה, חופש)</span>
         <input type="text" id="inNote" value="${(e.note||'').replace(/"/g,'&quot;')}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
-      </label>`;
+      </label>
+      <button id="resetDayFromEditBtn" style="background:none;border:none;color:var(--danger);font-size:.82rem;text-decoration:underline;padding:4px 0;">🗑️ איפוס נתוני היום הזה</button>`;
+    document.getElementById('resetDayFromEditBtn').addEventListener('click', ()=>{
+      openResetModal(id, `${d.getDate()} ב${new Intl.DateTimeFormat('he',{month:'long'}).format(d)}`);
+    });
     modalBg.style.display = 'flex';
   }
 
@@ -370,74 +374,82 @@
     setTimeout(()=>URL.revokeObjectURL(url), 4000);
   }
 
-  // ---- Export to Excel: exact layout of the user's official template ----
-  // A: תאריך | B: יום בשבוע | C: (מספר יום, ללא כותרת) | D: שעת כניסה | E: שעת סיום
-  // F/G: שעת כניסה/סיום שנייה (משמרת כפולה - תמיד ריק כרגע) | H: שעות רגילות
-  // I: סה"כ שעות נוספות | J: 125% | K: 150% | L: סה"כ שעות | M: הערות
-  // P3/Q3/S3: ערכי ההגדרות הנוכחיות (שעות תקן לשבוע / ליום חמישי / סף 125%) לעיון.
+  // ---- Export to Excel: exact layout of the user's official template, with cell borders ----
+  // A: תאריך | B: יום בשבוע | C: (מספר יום, ללא כותרת) | D: שעת כניסה | E: שעת יציאה
+  // F: שעות רגילות | G: סה"כ שעות נוספות | H: 125% | I: 150% | J: סה"כ שעות | K: הערות
+  const THIN_BORDER = {style:'thin', color:{argb:'FF000000'}};
+  const ALL_BORDERS = {top:THIN_BORDER, left:THIN_BORDER, bottom:THIN_BORDER, right:THIN_BORDER};
+  // Plain Excel-serial numbers (fraction of a day / day count since the 1899-12-30 epoch) are used
+  // for every date/time cell instead of JS Date objects, so nothing depends on the device's time
+  // zone rules (which can be inaccurate for historical 1899 dates in some locales, Israel included).
   const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30);
   function excelDateSerial(y, m, day){ return Math.round((Date.UTC(y, m, day) - EXCEL_EPOCH_UTC) / 86400000); }
   function excelTimeSerial(totalMinutes){ return totalMinutes / 1440; }
-  function setCell(ws, addr, t, v, z){
-    const cell = {t, v};
-    if(z) cell.z = z;
-    ws[addr] = cell;
-  }
-  function buildMonthSheetExact(y, m){
+  async function buildMonthSheetExact(workbook, y, m){
     const n = daysInMonth(y, m);
-    const ws = {};
+    const sheetName = new Intl.DateTimeFormat('he',{month:'long',year:'numeric'}).format(new Date(y,m,1)).slice(0,31);
+    const ws = workbook.addWorksheet(sheetName, {views:[{rightToLeft:true}]});
     const TIME_FMT = 'hh:mm';
     const DUR_FMT = '[h]:mm';
-    setCell(ws, 'A1', 's', `שעות עבודה - ${new Intl.DateTimeFormat('he',{month:'long'}).format(new Date(y,m,1))} ${y}`);
-    setCell(ws, 'P2', 's', 'שעות רגילות כל השבוע');
-    setCell(ws, 'Q2', 's', 'שעות רגילות יום חמישי');
-    const header = ['תאריך','יום בשבוע','','שעת כניסה','שעת סיום','שעת כניסה ','שעת סיום','שעות רגילות','סה"כ שעות נוספות','','','סה"כ שעות','הערות'];
-    header.forEach((h, i)=>{ if(h!=='') setCell(ws, XLSX.utils.encode_cell({r:2,c:i}), 's', h); });
-    setCell(ws, 'J3', 'n', 1.25, '0%');
-    setCell(ws, 'K3', 'n', 1.5, '0%');
-    setCell(ws, 'P3', 'n', excelTimeSerial(settings.dailyHoursByDay[0]*60), TIME_FMT);
-    setCell(ws, 'Q3', 'n', excelTimeSerial(settings.dailyHoursByDay[4]*60), TIME_FMT);
-    setCell(ws, 'S3', 'n', excelTimeSerial(settings.tier1Hours*60), TIME_FMT);
 
-    const firstDataRow = 5; // row 4 (index 3) stays blank, like the template
+    ws.getCell('A1').value = `שעות עבודה - ${new Intl.DateTimeFormat('he',{month:'long'}).format(new Date(y,m,1))} ${y}`;
+    ws.getCell('A1').font = {bold:true, size:13};
+    ws.getCell('N2').value = 'שעות רגילות כל השבוע';
+    ws.getCell('O2').value = 'שעות רגילות יום חמישי';
+
+    const header = ['תאריך','יום בשבוע','','שעת כניסה','שעת יציאה','שעות רגילות','סה"כ שעות נוספות','','','סה"כ שעות','הערות'];
+    header.forEach((h, i)=>{ if(h!=='') ws.getCell(3, i+1).value = h; });
+    ws.getCell('H3').value = 1.25; ws.getCell('H3').numFmt = '0%';
+    ws.getCell('I3').value = 1.5; ws.getCell('I3').numFmt = '0%';
+    ws.getCell('N3').value = new Date(1899,11,30, 0,0, settings.dailyHoursByDay[0]*3600); ws.getCell('N3').numFmt = TIME_FMT;
+    ws.getCell('O3').value = new Date(1899,11,30, 0,0, settings.dailyHoursByDay[4]*3600); ws.getCell('O3').numFmt = TIME_FMT;
+    ws.getCell('Q3').value = new Date(1899,11,30, 0,0, settings.tier1Hours*3600); ws.getCell('Q3').numFmt = TIME_FMT;
+    for(let c=1; c<=11; c++){ const cell = ws.getCell(3,c); cell.font = {bold:true}; cell.border = ALL_BORDERS; cell.alignment = {horizontal:'center'}; }
+
+    const firstDataRow = 5; // row 4 stays blank, like the template
     for(let day=1; day<=n; day++){
-      const r = firstDataRow - 1 + (day-1); // 0-based row index
+      const row = firstDataRow + (day-1);
       const d = new Date(y, m, day);
       const wd = d.getDay();
       const id = dateId(d);
       const e = entries[id] || {};
       const c = computeDay(e.checkIn, e.checkOut, wd);
       const ot = c.ot125 + c.ot150;
-      setCell(ws, XLSX.utils.encode_cell({r,c:0}), 'n', excelDateSerial(y,m,day), 'dd/mm/yyyy');
-      setCell(ws, XLSX.utils.encode_cell({r,c:1}), 's', WEEKDAYS[wd]);
-      setCell(ws, XLSX.utils.encode_cell({r,c:2}), 'n', wd+1);
-      if(e.checkIn) setCell(ws, XLSX.utils.encode_cell({r,c:3}), 'n', excelTimeSerial(toMin(e.checkIn)), TIME_FMT);
-      if(e.checkOut) setCell(ws, XLSX.utils.encode_cell({r,c:4}), 'n', excelTimeSerial(toMin(e.checkOut)), TIME_FMT);
-      setCell(ws, XLSX.utils.encode_cell({r,c:7}), 'n', excelTimeSerial(c.reg), DUR_FMT);
-      setCell(ws, XLSX.utils.encode_cell({r,c:8}), 'n', excelTimeSerial(ot), DUR_FMT);
-      setCell(ws, XLSX.utils.encode_cell({r,c:9}), 'n', excelTimeSerial(c.ot125), DUR_FMT);
-      setCell(ws, XLSX.utils.encode_cell({r,c:10}), 'n', excelTimeSerial(c.ot150), DUR_FMT);
-      setCell(ws, XLSX.utils.encode_cell({r,c:11}), 'n', excelTimeSerial(c.actual), DUR_FMT);
-      if(e.note) setCell(ws, XLSX.utils.encode_cell({r,c:12}), 's', e.note);
+      const durVal = mins => new Date(1899,11,30, 0,0, mins*60);
+      ws.getCell(row,1).value = new Date(y, m, day); ws.getCell(row,1).numFmt = 'dd/mm/yyyy';
+      ws.getCell(row,2).value = WEEKDAYS[wd];
+      ws.getCell(row,3).value = wd+1;
+      if(e.checkIn){ ws.getCell(row,4).value = durVal(toMin(e.checkIn)); ws.getCell(row,4).numFmt = TIME_FMT; }
+      if(e.checkOut){ ws.getCell(row,5).value = durVal(toMin(e.checkOut)); ws.getCell(row,5).numFmt = TIME_FMT; }
+      ws.getCell(row,6).value = durVal(c.reg); ws.getCell(row,6).numFmt = DUR_FMT;
+      ws.getCell(row,7).value = durVal(ot); ws.getCell(row,7).numFmt = DUR_FMT;
+      ws.getCell(row,8).value = durVal(c.ot125); ws.getCell(row,8).numFmt = DUR_FMT;
+      ws.getCell(row,9).value = durVal(c.ot150); ws.getCell(row,9).numFmt = DUR_FMT;
+      ws.getCell(row,10).value = durVal(c.actual); ws.getCell(row,10).numFmt = DUR_FMT;
+      if(e.note) ws.getCell(row,11).value = e.note;
+      for(let col=1; col<=11; col++){ ws.getCell(row,col).border = ALL_BORDERS; }
     }
-    const totalRow = firstDataRow - 1 + n; // 0-based, directly after the last day row
-    const r1 = firstDataRow, r2 = firstDataRow - 1 + n; // 1-based data range for SUM
-    setCell(ws, XLSX.utils.encode_cell({r:totalRow,c:0}), 's', 'סה״כ');
-    [7,8,9,10,11].forEach(c=>{
-      const col = XLSX.utils.encode_col(c);
-      ws[XLSX.utils.encode_cell({r:totalRow,c})] = {t:'n', f:`SUM(${col}${r1}:${col}${r2})`, z:DUR_FMT};
+
+    const totalRow = firstDataRow + n;
+    const r1 = firstDataRow, r2 = firstDataRow - 1 + n;
+    ws.getCell(totalRow,1).value = 'סה״כ';
+    ws.getCell(totalRow,1).font = {bold:true};
+    [6,7,8,9,10].forEach(col=>{
+      const colLetter = ws.getColumn(col).letter;
+      const cell = ws.getCell(totalRow, col);
+      cell.value = {formula: `SUM(${colLetter}${r1}:${colLetter}${r2})`};
+      cell.numFmt = DUR_FMT;
     });
-    ws['!cols'] = [{wch:11},{wch:9},{wch:4},{wch:9},{wch:9},{wch:9},{wch:9},{wch:10},{wch:13},{wch:7},{wch:7},{wch:9},{wch:16}];
-    ws['!ref'] = XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:totalRow, c:18}});
-    return ws;
+    for(let col=1; col<=11; col++){ const cell = ws.getCell(totalRow,col); cell.border = ALL_BORDERS; cell.font = {bold:true}; }
+
+    ws.columns = [{width:11},{width:9},{width:4},{width:9},{width:9},{width:10},{width:13},{width:7},{width:7},{width:9},{width:16}];
   }
-  document.getElementById('exportBtn').addEventListener('click', ()=>{
-    const ws = buildMonthSheetExact(viewYear, viewMonth);
-    const wb = XLSX.utils.book_new();
+  document.getElementById('exportBtn').addEventListener('click', async ()=>{
+    const workbook = new ExcelJS.Workbook();
+    await buildMonthSheetExact(workbook, viewYear, viewMonth);
     const sheetName = new Intl.DateTimeFormat('he',{month:'long',year:'numeric'}).format(new Date(viewYear,viewMonth,1)).slice(0,31);
-    XLSX.utils.book_append_sheet(wb, ws, sheetName);
-    const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
-    downloadBlob(new Blob([out], {type:'application/octet-stream'}), `שעות עבודה - ${sheetName}.xlsx`);
+    const buf = await workbook.xlsx.writeBuffer();
+    downloadBlob(new Blob([buf], {type:'application/octet-stream'}), `שעות עבודה - ${sheetName}.xlsx`);
   });
 
   // ---- Backup / restore ----
