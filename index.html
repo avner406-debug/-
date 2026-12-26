@@ -152,7 +152,12 @@
   const dateId = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
   const nowHM = () => { const d=new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const toMin = hm => { if(!hm) return null; const [h,m]=hm.split(':').map(Number); return h*60+m; };
-  const fmtH = mins => (mins/60).toFixed(2).replace(/\.00$/,'');
+  const fmtH = mins => {
+    mins = Math.round(mins || 0);
+    const h = Math.floor(mins / 60);
+    const mm = mins % 60;
+    return `${h}:${String(mm).padStart(2,'0')}`;
+  };
 
   function loadEntries(){
     try{ return JSON.parse(localStorage.getItem(EKEY)) || {}; }catch(e){ return {}; }
