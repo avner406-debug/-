@@ -444,8 +444,8 @@
   }
 
   // ---- Export to Excel: exact layout of the user's official template, with cell borders ----
-  // A: תאריך | B: יום בשבוע | C: (מספר יום, ללא כותרת) | D: שעת כניסה | E: שעת יציאה
-  // F: שעות רגילות | G: סה"כ שעות נוספות | H: 125% | I: 150% | J: סה"כ שעות | K: הערות
+  // A: תאריך | B: יום בשבוע | C: שעת כניסה | D: שעת יציאה | E: שעות רגילות
+  // F: סה"כ שעות נוספות | G: 125% | H: 150% | I: סה"כ שעות | J: הערות
   const THIN_BORDER = {style:'thin', color:{argb:'FF000000'}};
   const ALL_BORDERS = {top:THIN_BORDER, left:THIN_BORDER, bottom:THIN_BORDER, right:THIN_BORDER};
   // Plain Excel-serial numbers (fraction of a day / day count since the 1899-12-30 epoch) are used
@@ -463,17 +463,17 @@
 
     ws.getCell('A1').value = `שעות עבודה - ${new Intl.DateTimeFormat('he',{month:'long'}).format(new Date(y,m,1))} ${y}`;
     ws.getCell('A1').font = {bold:true, size:13};
-    ws.getCell('N2').value = 'שעות רגילות כל השבוע';
-    ws.getCell('O2').value = 'שעות רגילות יום חמישי';
+    ws.getCell('M2').value = 'שעות רגילות כל השבוע';
+    ws.getCell('N2').value = 'שעות רגילות יום חמישי';
 
-    const header = ['תאריך','יום בשבוע','','שעת כניסה','שעת יציאה','שעות רגילות','סה"כ שעות נוספות','','','סה"כ שעות','הערות'];
+    const header = ['תאריך','יום בשבוע','שעת כניסה','שעת יציאה','שעות רגילות','סה"כ שעות נוספות','','','סה"כ שעות','הערות'];
     header.forEach((h, i)=>{ if(h!=='') ws.getCell(3, i+1).value = h; });
-    ws.getCell('H3').value = 1.25; ws.getCell('H3').numFmt = '0%';
-    ws.getCell('I3').value = 1.5; ws.getCell('I3').numFmt = '0%';
-    ws.getCell('N3').value = excelTimeSerial(settings.dailyHoursByDay[0]*60); ws.getCell('N3').numFmt = TIME_FMT;
-    ws.getCell('O3').value = excelTimeSerial(settings.dailyHoursByDay[4]*60); ws.getCell('O3').numFmt = TIME_FMT;
-    ws.getCell('Q3').value = excelTimeSerial(settings.tier1Hours*60); ws.getCell('Q3').numFmt = TIME_FMT;
-    for(let c=1; c<=11; c++){ const cell = ws.getCell(3,c); cell.font = {bold:true}; cell.border = ALL_BORDERS; cell.alignment = {horizontal:'center'}; }
+    ws.getCell('G3').value = 1.25; ws.getCell('G3').numFmt = '0%';
+    ws.getCell('H3').value = 1.5; ws.getCell('H3').numFmt = '0%';
+    ws.getCell('M3').value = excelTimeSerial(settings.dailyHoursByDay[0]*60); ws.getCell('M3').numFmt = TIME_FMT;
+    ws.getCell('N3').value = excelTimeSerial(settings.dailyHoursByDay[4]*60); ws.getCell('N3').numFmt = TIME_FMT;
+    ws.getCell('P3').value = excelTimeSerial(settings.tier1Hours*60); ws.getCell('P3').numFmt = TIME_FMT;
+    for(let c=1; c<=10; c++){ const cell = ws.getCell(3,c); cell.font = {bold:true}; cell.border = ALL_BORDERS; cell.alignment = {horizontal:'center'}; }
 
     const firstDataRow = 5; // row 4 stays blank, like the template
     for(let day=1; day<=n; day++){
@@ -486,31 +486,33 @@
       const ot = c.ot125 + c.ot150;
       ws.getCell(row,1).value = excelDateSerial(y, m, day); ws.getCell(row,1).numFmt = 'dd/mm/yyyy';
       ws.getCell(row,2).value = WEEKDAYS[wd];
-      ws.getCell(row,3).value = wd+1;
-      if(e.checkIn){ ws.getCell(row,4).value = excelTimeSerial(toMin(e.checkIn)); ws.getCell(row,4).numFmt = TIME_FMT; }
-      if(e.checkOut){ ws.getCell(row,5).value = excelTimeSerial(toMin(e.checkOut)); ws.getCell(row,5).numFmt = TIME_FMT; }
-      ws.getCell(row,6).value = excelTimeSerial(c.reg); ws.getCell(row,6).numFmt = DUR_FMT;
-      ws.getCell(row,7).value = excelTimeSerial(ot); ws.getCell(row,7).numFmt = DUR_FMT;
-      ws.getCell(row,8).value = excelTimeSerial(c.ot125); ws.getCell(row,8).numFmt = DUR_FMT;
-      ws.getCell(row,9).value = excelTimeSerial(c.ot150); ws.getCell(row,9).numFmt = DUR_FMT;
-      ws.getCell(row,10).value = excelTimeSerial(c.actual); ws.getCell(row,10).numFmt = DUR_FMT;
-      if(e.note) ws.getCell(row,11).value = e.note;
-      for(let col=1; col<=11; col++){ ws.getCell(row,col).border = ALL_BORDERS; }
+      if(e.checkIn){ ws.getCell(row,3).value = excelTimeSerial(toMin(e.checkIn)); ws.getCell(row,3).numFmt = TIME_FMT; }
+      if(e.checkOut){ ws.getCell(row,4).value = excelTimeSerial(toMin(e.checkOut)); ws.getCell(row,4).numFmt = TIME_FMT; }
+      ws.getCell(row,5).value = excelTimeSerial(c.reg); ws.getCell(row,5).numFmt = DUR_FMT;
+      ws.getCell(row,6).value = excelTimeSerial(ot); ws.getCell(row,6).numFmt = DUR_FMT;
+      ws.getCell(row,7).value = excelTimeSerial(c.ot125); ws.getCell(row,7).numFmt = DUR_FMT;
+      ws.getCell(row,8).value = excelTimeSerial(c.ot150); ws.getCell(row,8).numFmt = DUR_FMT;
+      ws.getCell(row,9).value = excelTimeSerial(c.actual); ws.getCell(row,9).numFmt = DUR_FMT;
+      if(e.note) ws.getCell(row,10).value = e.note;
+      for(let col=1; col<=10; col++){ ws.getCell(row,col).border = ALL_BORDERS; }
     }
 
     const totalRow = firstDataRow + n;
     const r1 = firstDataRow, r2 = firstDataRow - 1 + n;
     ws.getCell(totalRow,1).value = 'סה״כ';
     ws.getCell(totalRow,1).font = {bold:true};
-    [6,7,8,9,10].forEach(col=>{
+    [5,6,7,8,9].forEach(col=>{
       const colLetter = ws.getColumn(col).letter;
       const cell = ws.getCell(totalRow, col);
-      cell.value = {formula: `SUM(${colLetter}${r1}:${colLetter}${r2})`};
+      let sum = 0;
+      for(let r=r1; r<=r2; r++) sum += ws.getCell(r, col).value || 0;
+      // result: so the total also shows in viewers that do not recalculate formulas
+      cell.value = {formula: `SUM(${colLetter}${r1}:${colLetter}${r2})`, result: sum};
       cell.numFmt = DUR_FMT;
     });
-    for(let col=1; col<=11; col++){ const cell = ws.getCell(totalRow,col); cell.border = ALL_BORDERS; cell.font = {bold:true}; }
+    for(let col=1; col<=10; col++){ const cell = ws.getCell(totalRow,col); cell.border = ALL_BORDERS; cell.font = {bold:true}; }
 
-    ws.columns = [{width:11},{width:9},{width:4},{width:9},{width:9},{width:10},{width:13},{width:7},{width:7},{width:9},{width:16}];
+    ws.columns = [{width:11},{width:9},{width:9},{width:9},{width:10},{width:13},{width:7},{width:7},{width:9},{width:16}];
   }
   document.getElementById('exportBtn').addEventListener('click', async ()=>{
     const workbook = new ExcelJS.Workbook();
