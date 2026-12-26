@@ -271,7 +271,10 @@
       const e = entries[id] || {};
       const c = computeDay(e.checkIn, e.checkOut, wd);
       current.actual += c.actual;
-      current.std += settings.dailyHoursByDay[wd] * 60;
+      // Only count a day's standard hours toward the weekly quota if it was actually worked -
+      // otherwise a day off (e.g. Friday/Saturday) with a nonzero standard configured in settings
+      // would inflate the weekly quota and hide real overtime.
+      if(c.actual > 0) current.std += settings.dailyHoursByDay[wd] * 60;
     }
     const tier1WeekMin = settings.tier1WeeklyHours * 60;
     const rows = weeks.map((w, idx) => {
