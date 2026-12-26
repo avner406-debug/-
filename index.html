@@ -100,6 +100,19 @@
   <button id="exportBtn" style="width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:1rem;">📤 ייצוא לאקסל - החודש המוצג</button>
 </section>
 
+<section class="card">
+  <div style="font-weight:700;margin-bottom:10px;">📅 סיכום שבועי (שעות נוספות לפי סך שעות שבועי)</div>
+  <div style="font-size:.78rem;color:var(--sub);margin-bottom:10px;">תצוגה בלבד (לא נכלל בייצוא לאקסל). החישוב היומי בטבלה למעלה ובאקסל נשאר ללא שינוי.</div>
+  <div class="tableWrap">
+    <table class="att" id="weeklyTable">
+      <thead><tr>
+        <th>שבוע</th><th>רגילות</th><th>125%</th><th>150%</th><th>סה״כ</th>
+      </tr></thead>
+      <tbody id="weeklyRows"></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="card" style="font-size:.82rem;color:var(--sub);line-height:1.6;">
   <b style="color:var(--text);">חיבור לאוטומציה (Shortcuts):</b> באוטומציה של הכניסה לעבודה, הוסף פעולת "פתח כתובות אתר" (Open URLs) לכתובת <code>checkin.html</code> שבאותה תיקייה (למשל <code>.../checkout.html</code>). באוטומציה של היציאה - לכתובת <code>checkout.html</code>. כל דף רושם את השעה מיד בטעינה, בלי צורך ללחוץ על כלום. כבה "שאל לפני ההרצה" בכל אוטומציה כדי שזה יקרה לגמרי לבד. העמוד הזה עצמאי לגמרי — הנתונים נשמרים בדפדפן של המכשיר, ללא חשבון, ללא התחברות וללא תלות בשום שירות חיצוני.
   <div style="margin-top:10px;">
@@ -154,6 +167,7 @@
     try{ s = JSON.parse(localStorage.getItem(SKEY)) || {}; }catch(e){ s = {}; }
     if(!Array.isArray(s.dailyHoursByDay) || s.dailyHoursByDay.length!==7) s.dailyHoursByDay = DEFAULT_DAILY.slice();
     if(typeof s.tier1Hours !== 'number') s.tier1Hours = 2;
+    if(typeof s.tier1WeeklyHours !== 'number') s.tier1WeeklyHours = 10;
     delete s.dailyHours; // legacy single-value field, replaced by per-weekday array
     return s;
   }
@@ -228,6 +242,48 @@
     document.querySelectorAll('#monthRows tr').forEach(tr=>{
       tr.addEventListener('click', ()=> openEditModal(tr.getAttribute('data-id')));
     });
+
+    renderWeeklySummary();
+  }
+
+  // Additional display-only view: overtime grouped by calendar week (Sun-Sat), computed from the
+  // week's total actual hours vs. the week's total standard hours - separate from the per-day
+  // calculation used in the table above and in the Excel export, which are unchanged.
+  function renderWeeklySummary(){
+    const n = daysInMonth(viewYear, viewMonth);
+    const weeks = [];
+    let current = null;
+    for(let day=1; day<=n; day++){
+      const d = new Date(viewYear, viewMonth, day);
+      const wd = d.getDay();
+      const weekStart = day - wd; // the Sunday that starts this day's week (may fall before day 1)
+      if(!current || current.weekStart !== weekStart){
+        current = {weekStart, firstDay: day, lastDay: day, actual: 0, std: 0};
+        weeks.push(current);
+      }
+      current.lastDay = day;
+      const id = dateId(d);
+      const e = entries[id] || {};
+      const c = computeDay(e.checkIn, e.checkOut, wd);
+      current.actual += c.actual;
+      current.std += settings.dailyHoursByDay[wd] * 60;
+    }
+    const tier1WeekMin = settings.tier1WeeklyHours * 60;
+    const rows = weeks.map((w, idx) => {
+      const reg = Math.min(w.actual, w.std);
+      const ot = Math.max(w.actual - w.std, 0);
+      const ot125 = Math.min(ot, tier1WeekMin);
+      const ot150 = Math.max(ot - tier1WeekMin, 0);
+      const label = w.firstDay === w.lastDay ? `${w.firstDay}` : `${w.firstDay}–${w.lastDay}`;
+      return `<tr>
+        <td class="dateCell">שבוע ${idx+1} (${label})</td>
+        <td>${reg ? fmtH(reg) : '—'}</td>
+        <td class="tag125">${ot125 ? fmtH(ot125) : '—'}</td>
+        <td class="tag150">${ot150 ? fmtH(ot150) : '—'}</td>
+        <td>${w.actual ? fmtH(w.actual) : '—'}</td>
+      </tr>`;
+    });
+    document.getElementById('weeklyRows').innerHTML = rows.join('');
   }
 
   function patchEntry(id, patch){
@@ -289,8 +345,12 @@
       <div style="font-size:.82rem;color:var(--sub);margin-bottom:8px;">שעות עבודה רגילות (תקן) לכל יום בשבוע - 0 אם זה לא יום עבודה רגיל</div>
       ${dayRows}
       <label style="display:block;margin-top:10px;">
-        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">מספר שעות נוספות ראשונות ב-125% (מעבר להן – 150%)</span>
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">מספר שעות נוספות יומיות ראשונות ב-125% (מעבר להן – 150%)</span>
         <input type="number" step="0.5" min="0" max="8" id="setTier1" value="${settings.tier1Hours}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
+      </label>
+      <label style="display:block;margin-top:10px;">
+        <span style="display:block;font-size:.82rem;color:var(--sub);margin-bottom:4px;">מספר שעות נוספות שבועיות ראשונות ב-125% (לתצוגת הסיכום השבועי בלבד)</span>
+        <input type="number" step="0.5" min="0" max="40" id="setTier1Week" value="${settings.tier1WeeklyHours}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:1rem;">
       </label>`;
     modalBg.style.display = 'flex';
   }
@@ -328,7 +388,8 @@
         dailyHoursByDay[+inp.getAttribute('data-wd')] = parseFloat(inp.value)||0;
       });
       const t1 = parseFloat(document.getElementById('setTier1').value)||0;
-      settings = {dailyHoursByDay, tier1Hours: t1};
+      const t1w = parseFloat(document.getElementById('setTier1Week').value)||0;
+      settings = {dailyHoursByDay, tier1Hours: t1, tier1WeeklyHours: t1w};
       saveSettings(settings);
       renderMonth();
     }
