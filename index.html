@@ -555,9 +555,35 @@
     history.replaceState(null, '', location.pathname+location.search);
   });
 
+  // #log=<lines like "in 2026-12-30 08:41"> : times saved earlier by Shortcuts
+  function importLog(text){
+    const days = {};
+    for(const m of text.matchAll(/\b(in|out) (\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)/g)){
+      const id = dateId(new Date(+m[2], m[3]-1, +m[4])), d = days[id] || (days[id] = {});
+      if(m[1]==='in'){ if(!d.in || m[5]<d.in) d.in = m[5]; }
+      else if(!d.out || m[5]>d.out) d.out = m[5];
+    }
+    let count = 0;
+    for(const id in days){
+      const d = days[id], e = entries[id] || {}, patch = {};
+      if(d.in && !e.checkIn) patch.checkIn = d.in;
+      if(d.out && (!e.checkOut || d.out>e.checkOut)) patch.checkOut = d.out;
+      if(Object.keys(patch).length){ patchEntry(id, patch); count++; }
+    }
+    renderMonth(); renderTodayStatus();
+    history.replaceState(null, '', location.pathname+location.search);
+    alertBox(count ? 'עודכנו ימים: ' + count : 'אין שעות חדשות לעדכון', '✅');
+  }
+
   // ---- Hash auto-action (for Shortcuts) ----
   function handleHashAction(){
     const h = location.hash.replace('#','');
+    if(h.startsWith('log=')){
+      let text = h.slice(4);
+      try{ text = decodeURIComponent(text); }catch(e){}
+      importLog(text);
+      return;
+    }
     if(h!=='checkin' && h!=='checkout') return;
     const id = dateId(new Date());
     const field = h==='checkin' ? 'checkIn' : 'checkOut';
@@ -575,6 +601,7 @@
   renderMonth();
   renderTodayStatus();
   handleHashAction();
+  window.addEventListener('hashchange', handleHashAction);
 })();
 </script>
 </body>
